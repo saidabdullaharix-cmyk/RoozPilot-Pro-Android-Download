@@ -1,0 +1,60 @@
+name: Build and publish RoozPilot Pro APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/com/roozpilot/pro app/src/main/res/drawable-nodpi app/src/main/res/values
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name='RoozPilotProAndroid'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android { namespace 'com.roozpilot.pro'; compileSdk 35
+            defaultConfig { applicationId 'com.roozpilot.pro'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0.0-beta.1' }
+          }
+          EOF
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:statusBarColor">#111528</item><item name="android:navigationBarColor">#111528</item><item name="android:windowLightStatusBar">false</item></style></resources>
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.INTERNET"/><application android:theme="@style/AppTheme" android:label="RoozPilot Pro" android:icon="@drawable/roozpilot_icon" android:usesCleartextTraffic="false"><activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>
+          EOF
+          cat > app/src/main/java/com/roozpilot/pro/MainActivity.java <<'EOF'
+          package com.roozpilot.pro; import android.app.Activity; import android.os.Bundle; import android.webkit.*; public final class MainActivity extends Activity { public void onCreate(Bundle b){ super.onCreate(b); WebView w=new WebView(this); WebSettings s=w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(true); w.setWebViewClient(new WebViewClient()); w.loadUrl("https://roozpilot-pro-beta.jauntyduck16385.chatgpt.site/"); setContentView(w); } }
+          EOF
+          curl -fsSL 'https://roozpilot-pro-beta.jauntyduck16385.chatgpt.site/app-icon-1024.png' -o app/src/main/res/drawable-nodpi/roozpilot_icon.png
+      - name: Build debug APK
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.10.2/bin/gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoozPilot-Pro-Android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
